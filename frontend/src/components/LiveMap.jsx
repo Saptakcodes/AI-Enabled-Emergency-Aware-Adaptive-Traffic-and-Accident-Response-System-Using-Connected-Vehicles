@@ -1,5 +1,5 @@
 // src/components/LiveMap.jsx
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -245,15 +245,14 @@ const LiveMap = ({
   heatmapPoints = [],
   signalRemainingTime = {},
   signalQueues = {},
+  selectedMarker = null,
 }) => {
   const isSatellite = mapType === 'simple';
 
-  // Keyless OSM tiles for interactive mode
   const interactiveTileUrl = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
   const interactiveAttribution =
     '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
-  // Keyless Esri satellite tiles for "Satellite" toggle
   const satelliteTileUrl =
     'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
   const satelliteAttribution =
@@ -261,6 +260,10 @@ const LiveMap = ({
 
   const tileLayerUrl = isSatellite ? satelliteTileUrl : interactiveTileUrl;
   const attribution = isSatellite ? satelliteAttribution : interactiveAttribution;
+
+  // Use selected marker coordinates first, then map center
+  const openLat = selectedMarker?.latitude ?? selectedMarker?.lat ?? center?.[0];
+  const openLon = selectedMarker?.longitude ?? selectedMarker?.lng ?? center?.[1];
 
   return (
     <div className="relative h-full w-full">
@@ -299,22 +302,23 @@ const LiveMap = ({
         ))}
       </MapContainer>
 
-      {/* Keep external map link (plain URL, no API key needed) */}
-      <a
-        href={`https://www.google.com/maps?q=${center[0]},${center[1]}`}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="absolute top-3 right-3 bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg text-sm shadow-lg transition-colors z-[1000]"
-      >
-        <svg className="inline-block w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
-          <path
-            fillRule="evenodd"
-            d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z"
-            clipRule="evenodd"
-          />
-        </svg>
-        Open in Google Maps
-      </a>
+      {openLat != null && openLon != null && (
+        <a
+          href={`https://www.google.com/maps?q=${openLat},${openLon}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="absolute top-3 right-3 bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg text-sm shadow-lg transition-colors z-[1000]"
+        >
+          <svg className="inline-block w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
+            <path
+              fillRule="evenodd"
+              d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z"
+              clipRule="evenodd"
+            />
+          </svg>
+          Open in Google Maps
+        </a>
+      )}
     </div>
   );
 };

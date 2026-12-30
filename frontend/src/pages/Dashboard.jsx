@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import API from '../api';
 import LiveMap from '../components/LiveMap';
-import { 
+import {
   FaAmbulance, FaBell, FaUserCircle, FaMapMarkerAlt, FaTrafficLight,
   FaExclamationTriangle, FaCheckCircle, FaClock, FaChartLine, FaCog,
   FaSignOutAlt, FaUser, FaPhoneAlt, FaFileAlt, FaChevronDown,
@@ -22,7 +22,7 @@ const Dashboard = () => {
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [mapViewMode, setMapViewMode] = useState('interactive');
   const [selectedMarker, setSelectedMarker] = useState(null);
-  // ✅ Initialize mapCenter to null – avoids showing default location
+  // Initialize mapCenter to null – avoids showing default location
   const [mapCenter, setMapCenter] = useState(null);
   const [lastUpdated, setLastUpdated] = useState(null);
 
@@ -33,7 +33,7 @@ const Dashboard = () => {
   const [error, setError] = useState(null);
   const [notifications, setNotifications] = useState([]);
 
-  // Post‑accident state
+  // Post-accident state
   const [postAccidentLatest, setPostAccidentLatest] = useState(null);
   const [postAccidentLoading, setPostAccidentLoading] = useState(false);
 
@@ -64,12 +64,12 @@ const Dashboard = () => {
 
   // Load user from localStorage
   useEffect(() => {
-    const token = localStorage.getItem("token");
+    const token = localStorage.getItem('token');
     if (!token) {
-      navigate("/");
+      navigate('/');
       return;
     }
-    const userData = localStorage.getItem("user");
+    const userData = localStorage.getItem('user');
     if (userData) {
       const parsed = JSON.parse(userData);
       setUser(parsed);
@@ -105,7 +105,7 @@ const Dashboard = () => {
   useEffect(() => {
     const newNotifications = [];
     const fiveMinAgo = new Date(Date.now() - 5 * 60000);
-    accidents.forEach(acc => {
+    accidents.forEach((acc) => {
       const accTime = new Date(acc.timestamp);
       if (accTime > fiveMinAgo) {
         newNotifications.push({
@@ -116,7 +116,7 @@ const Dashboard = () => {
         });
       }
     });
-    vehicles.forEach(v => {
+    vehicles.forEach((v) => {
       if (v.fire_detected) {
         newNotifications.push({
           id: v.blackbox_id + '_fire',
@@ -129,35 +129,35 @@ const Dashboard = () => {
     setNotifications(newNotifications.slice(0, 5));
   }, [vehicles, accidents]);
 
-  // ✅ Update map center to first valid vehicle or accident
+  // Update map center to first valid vehicle or accident – but do not override while a marker is selected
   useEffect(() => {
-    // Only set if vehicles or accidents exist
+    if (selectedMarker) return;
     if (vehicles.length === 0 && accidents.length === 0) return;
-    const validVehicle = vehicles.find(v => v.latitude !== 0 && v.longitude !== 0);
+
+    const validVehicle = vehicles.find((v) => v.latitude !== 0 && v.longitude !== 0);
     if (validVehicle) {
       setMapCenter([validVehicle.latitude, validVehicle.longitude]);
     } else {
-      const validAccident = accidents.find(a => a.latitude !== 0 && a.longitude !== 0);
+      const validAccident = accidents.find((a) => a.latitude !== 0 && a.longitude !== 0);
       if (validAccident) {
         setMapCenter([validAccident.latitude, validAccident.longitude]);
       } else {
-        // Fallback if all coordinates are zero (should not happen often)
         setMapCenter([22.5726, 88.3639]);
       }
     }
-  }, [vehicles, accidents]);
+  }, [vehicles, accidents, selectedMarker]);
 
   // Compute stats
   useEffect(() => {
     const totalVehicles = vehicles.length;
-    const activeVehicles = vehicles.filter(v => v.speed_kmph > 0).length;
-    const emergencyVehicles = vehicles.filter(v => v.fire_detected || v.acceleration_g > 3).length;
+    const activeVehicles = vehicles.filter((v) => v.speed_kmph > 0).length;
+    const emergencyVehicles = vehicles.filter((v) => v.fire_detected || v.acceleration_g > 3).length;
     const today = new Date().toISOString().split('T')[0];
-    const todayIncidents = accidents.filter(a => a.timestamp.startsWith(today)).length;
+    const todayIncidents = accidents.filter((a) => a.timestamp.startsWith(today)).length;
     const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
-    const yesterdayIncidents = accidents.filter(a => a.timestamp.startsWith(yesterday)).length;
+    const yesterdayIncidents = accidents.filter((a) => a.timestamp.startsWith(yesterday)).length;
 
-    setStats(prev => ({
+    setStats((prev) => ({
       ...prev,
       totalVehicles,
       activeVehicles,
@@ -212,18 +212,23 @@ const Dashboard = () => {
       return;
     }
 
-    console.log("🎯 selectedMarker changed:", selectedMarker);
+    const lat = selectedMarker.latitude ?? selectedMarker.lat;
+    const lon = selectedMarker.longitude ?? selectedMarker.lng;
 
-    // Helper to retry failed requests (optional)
+    if (lat === undefined || lon === undefined) return;
+
+    console.log('🎯 selectedMarker changed:', selectedMarker);
+
+    // Helper to retry failed requests
     const fetchWithRetry = async (url, retries = 3) => {
       for (let i = 0; i < retries; i++) {
         try {
           return await API.get(url);
         } catch (error) {
           if (error.response?.status === 429 && i < retries - 1) {
-            const delay = Math.pow(2, i) * 1000; // 1s, 2s, 4s
+            const delay = Math.pow(2, i) * 1000;
             console.log(`Rate limited. Retrying in ${delay}ms...`);
-            await new Promise(resolve => setTimeout(resolve, delay));
+            await new Promise((resolve) => setTimeout(resolve, delay));
           } else {
             throw error;
           }
@@ -235,18 +240,16 @@ const Dashboard = () => {
       setGeocodingLoading(true);
       setGeocodingError(null);
       try {
-        // Reverse geocode
-        console.log("📡 Calling reverse geocode...");
-        const geoRes = await API.get(`/geocode/reverse?lat=${selectedMarker.latitude}&lon=${selectedMarker.longitude}`);
-        console.log("✅ Reverse geocode response:", geoRes.data);
+        console.log('📡 Calling reverse geocode...');
+        const geoRes = await API.get(`/geocode/reverse?lat=${lat}&lon=${lon}`);
+        console.log('✅ Reverse geocode response:', geoRes.data);
         setLocationInfo(geoRes.data);
 
-        // Single request for hospitals, police, fire stations
-        console.log("📡 Calling nearby-multi for hospitals, police, fire...");
+        console.log('📡 Calling nearby-multi for hospitals, police, fire...');
         const nearbyRes = await fetchWithRetry(
-          `/geocode/nearby-multi?lat=${selectedMarker.latitude}&lon=${selectedMarker.longitude}&types=hospital,police,fire_station&radius=2000`
+          `/geocode/nearby-multi?lat=${lat}&lon=${lon}&types=hospital,police,fire_station&radius=2000`
         );
-        console.log("✅ Nearby multi response:", nearbyRes.data);
+        console.log('✅ Nearby multi response:', nearbyRes.data);
         setNearbyPlaces({
           hospitals: (nearbyRes.data.hospital || []).slice(0, 3),
           police: (nearbyRes.data.police || []).slice(0, 3),
@@ -263,7 +266,7 @@ const Dashboard = () => {
     fetchLocationInfo();
   }, [selectedMarker]);
 
-  // Fetch latest post‑accident data when an accident marker is selected
+  // Fetch latest post-accident data when an accident marker is selected
   useEffect(() => {
     if (selectedMarker?.type === 'accident' && selectedMarker.blackbox_id) {
       const fetchPostAccident = async () => {
@@ -284,11 +287,17 @@ const Dashboard = () => {
     }
   }, [selectedMarker]);
 
-  const recentIncidents = accidents.slice(0, 4).map(a => ({
+  const recentIncidents = accidents.slice(0, 4).map((a) => ({
     id: a._id,
     lat: a.latitude,
     lng: a.longitude,
+    latitude: a.latitude,
+    longitude: a.longitude,
     blackbox_id: a.blackbox_id,
+    speed_kmph: a.speed_kmph,
+    acceleration_g: a.acceleration_g,
+    tilt_degree: a.tilt_degree,
+    fire_detected: a.fire_detected,
     severity: a.fire_detected ? 'critical' : a.acceleration_g > 3 ? 'medium' : 'low',
     title: `Accident @ ${a.latitude.toFixed(4)}, ${a.longitude.toFixed(4)}`,
     time: new Date(a.timestamp).toLocaleTimeString(),
@@ -298,40 +307,46 @@ const Dashboard = () => {
   }));
 
   const handleMarkerClick = (item, type) => {
-    console.log("🖱️ Marker clicked:", item, type);
-    // Ensure id is set for accident markers
-    setSelectedMarker({ ...item, type, id: item._id });
-    setMapCenter([item.latitude, item.longitude]);
+    console.log('🖱️ Marker clicked:', item, type);
+    const lat = item.latitude ?? item.lat;
+    const lon = item.longitude ?? item.lng;
+    setSelectedMarker({ ...item, type, id: item._id ?? item.id });
+    if (lat !== undefined && lon !== undefined) {
+      setMapCenter([lat, lon]);
+    }
   };
 
-  // ✅ Function to center on first device (vehicle or accident)
+  // Center on first device (vehicle or accident)
   const centerOnDevice = () => {
-    const validVehicle = vehicles.find(v => v.latitude !== 0 && v.longitude !== 0);
+    const validVehicle = vehicles.find((v) => v.latitude !== 0 && v.longitude !== 0);
     if (validVehicle) {
       setMapCenter([validVehicle.latitude, validVehicle.longitude]);
     } else {
-      const validAccident = accidents.find(a => a.latitude !== 0 && a.longitude !== 0);
+      const validAccident = accidents.find((a) => a.latitude !== 0 && a.longitude !== 0);
       if (validAccident) {
         setMapCenter([validAccident.latitude, validAccident.longitude]);
       } else {
-        // fallback
         setMapCenter([22.5726, 88.3639]);
       }
     }
   };
 
   const handleLogout = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-    navigate("/");
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    navigate('/');
   };
 
   const getSeverityColor = (severity) => {
-    switch(severity) {
-      case 'critical': return 'bg-red-500';
-      case 'medium': return 'bg-yellow-500';
-      case 'low': return 'bg-blue-500';
-      default: return 'bg-gray-500';
+    switch (severity) {
+      case 'critical':
+        return 'bg-red-500';
+      case 'medium':
+        return 'bg-yellow-500';
+      case 'low':
+        return 'bg-blue-500';
+      default:
+        return 'bg-gray-500';
     }
   };
 
@@ -348,7 +363,7 @@ const Dashboard = () => {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900">
-      {/* Header - unchanged */}
+      {/* Header */}
       <header className="bg-black/30 backdrop-blur-md border-b border-gray-700 sticky top-0 z-50">
         <div className="w-full px-4 sm:px-6 lg:px-8 py-3">
           <div className="flex items-center justify-between">
@@ -357,19 +372,26 @@ const Dashboard = () => {
               <span className="text-lg sm:text-xl font-bold bg-gradient-to-r from-blue-400 to-green-400 bg-clip-text text-transparent">
                 ALERT
               </span>
-              <span className="text-gray-500 text-xs hidden lg:inline">Intelligent Emergency Response</span>
+              <span className="text-gray-500 text-xs hidden lg:inline">
+                Intelligent Emergency Response
+              </span>
             </div>
 
             <div className="flex items-center space-x-4">
               <div className="flex items-center space-x-2 bg-gray-800 px-3 py-1 rounded-full">
                 <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
                 <span className="text-sm font-semibold text-green-400">LIVE</span>
-                <span className="text-xs text-gray-400 hidden sm:inline">{liveTime.toLocaleTimeString()}</span>
+                <span className="text-xs text-gray-400 hidden sm:inline">
+                  {liveTime.toLocaleTimeString()}
+                </span>
               </div>
 
               {/* Notifications */}
               <div className="relative">
-                <button onClick={() => setShowNotifications(!showNotifications)} className="relative p-2 hover:bg-gray-700 rounded-full transition">
+                <button
+                  onClick={() => setShowNotifications(!showNotifications)}
+                  className="relative p-2 hover:bg-gray-700 rounded-full transition"
+                >
                   <FaBell className="text-xl text-gray-300" />
                   {notifications.length > 0 && (
                     <span className="absolute top-0 right-0 w-2 h-2 bg-red-500 rounded-full animate-ping"></span>
@@ -383,10 +405,15 @@ const Dashboard = () => {
                     </div>
                     <div className="max-h-96 overflow-y-auto">
                       {notifications.length === 0 ? (
-                        <div className="p-4 text-center text-gray-500 text-sm">No new alerts</div>
+                        <div className="p-4 text-center text-gray-500 text-sm">
+                          No new alerts
+                        </div>
                       ) : (
-                        notifications.map(notif => (
-                          <div key={notif.id} className="p-3 hover:bg-gray-700 border-b border-gray-700 last:border-0">
+                        notifications.map((notif) => (
+                          <div
+                            key={notif.id}
+                            className="p-3 hover:bg-gray-700 border-b border-gray-700 last:border-0"
+                          >
                             <div className="flex items-start space-x-2">
                               {notif.type === 'emergency' ? (
                                 <MdEmergency className="text-red-400 mt-0.5 flex-shrink-0" />
@@ -406,9 +433,12 @@ const Dashboard = () => {
                 )}
               </div>
 
-              {/* User Menu - Enhanced */}
+              {/* User Menu */}
               <div className="relative">
-                <button onClick={() => setShowUserMenu(!showUserMenu)} className="flex items-center space-x-2 hover:bg-gray-700 rounded-lg p-2 transition">
+                <button
+                  onClick={() => setShowUserMenu(!showUserMenu)}
+                  className="flex items-center space-x-2 hover:bg-gray-700 rounded-lg p-2 transition"
+                >
                   {user.avatar ? (
                     <img src={user.avatar} alt="avatar" className="w-8 h-8 rounded-full" />
                   ) : (
@@ -422,7 +452,6 @@ const Dashboard = () => {
                 </button>
                 {showUserMenu && (
                   <div className="absolute right-0 mt-2 w-64 bg-gray-800 rounded-lg shadow-xl border border-gray-700 z-50">
-                    {/* User details section */}
                     <div className="px-4 py-3 border-b border-gray-700">
                       <p className="text-sm font-semibold text-white">{user.name}</p>
                       <p className="text-xs text-gray-400">{user.email}</p>
@@ -439,7 +468,6 @@ const Dashboard = () => {
                         <FaCog className="text-xs text-gray-400" />
                         <span>Settings</span>
                       </button>
-                      {/* Claim Device - navigates to separate page */}
                       <button
                         onClick={() => {
                           setShowUserMenu(false);
@@ -451,7 +479,10 @@ const Dashboard = () => {
                         <span>Claim Device</span>
                       </button>
                       <hr className="border-gray-700" />
-                      <button onClick={handleLogout} className="w-full text-left px-4 py-2 hover:bg-gray-700 flex items-center space-x-2 text-sm text-red-400 transition">
+                      <button
+                        onClick={handleLogout}
+                        className="w-full text-left px-4 py-2 hover:bg-gray-700 flex items-center space-x-2 text-sm text-red-400 transition"
+                      >
                         <FaSignOutAlt className="text-xs" />
                         <span>Logout</span>
                       </button>
@@ -467,13 +498,18 @@ const Dashboard = () => {
       <main className="w-full px-4 sm:px-6 lg:px-8 py-6">
         {/* Stats Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          {/* ... same as before ... */}
           <div className="bg-gray-800 rounded-xl p-6 shadow-lg border border-gray-700 hover:shadow-xl transition">
             <div className="flex justify-between items-start">
               <div>
-                <p className="text-blue-400 text-sm flex items-center"><FaCar className="mr-1" /> TOTAL VEHICLES</p>
-                <p className="text-3xl font-bold text-white mt-2">{animatedStats.totalVehicles}</p>
-                <p className="text-xs text-green-400 mt-2 flex items-center"><FaChartLine className="mr-1" /> Registered</p>
+                <p className="text-blue-400 text-sm flex items-center">
+                  <FaCar className="mr-1" /> TOTAL VEHICLES
+                </p>
+                <p className="text-3xl font-bold text-white mt-2">
+                  {animatedStats.totalVehicles}
+                </p>
+                <p className="text-xs text-green-400 mt-2 flex items-center">
+                  <FaChartLine className="mr-1" /> Registered
+                </p>
               </div>
               <div className="w-10 h-10 bg-gray-700 rounded-full flex items-center justify-center">
                 <FaCar className="text-xl text-blue-400" />
@@ -484,8 +520,12 @@ const Dashboard = () => {
           <div className="bg-gray-800 rounded-xl p-6 shadow-lg border border-gray-700 hover:shadow-xl transition">
             <div className="flex justify-between items-start">
               <div>
-                <p className="text-green-400 text-sm flex items-center"><FaTachometerAlt className="mr-1" /> ACTIVE VEHICLES</p>
-                <p className="text-3xl font-bold text-white mt-2">{animatedStats.activeVehicles}</p>
+                <p className="text-green-400 text-sm flex items-center">
+                  <FaTachometerAlt className="mr-1" /> ACTIVE VEHICLES
+                </p>
+                <p className="text-3xl font-bold text-white mt-2">
+                  {animatedStats.activeVehicles}
+                </p>
                 <p className="text-xs text-green-400 mt-2">Speed &gt; 0 km/h</p>
               </div>
               <div className="w-10 h-10 bg-gray-700 rounded-full flex items-center justify-center">
@@ -497,8 +537,12 @@ const Dashboard = () => {
           <div className="bg-gray-800 rounded-xl p-6 shadow-lg border border-gray-700 hover:shadow-xl transition">
             <div className="flex justify-between items-start">
               <div>
-                <p className="text-red-400 text-sm flex items-center"><MdWarning className="mr-1" /> EMERGENCY VEHICLES</p>
-                <p className="text-3xl font-bold text-white mt-2">{animatedStats.emergencyVehicles}</p>
+                <p className="text-red-400 text-sm flex items-center">
+                  <MdWarning className="mr-1" /> EMERGENCY VEHICLES
+                </p>
+                <p className="text-3xl font-bold text-white mt-2">
+                  {animatedStats.emergencyVehicles}
+                </p>
                 <p className="text-xs text-red-400 mt-2">Fire/High impact</p>
               </div>
               <div className="w-10 h-10 bg-gray-700 rounded-full flex items-center justify-center">
@@ -510,9 +554,15 @@ const Dashboard = () => {
           <div className="bg-gray-800 rounded-xl p-6 shadow-lg border border-gray-700 hover:shadow-xl transition">
             <div className="flex justify-between items-start">
               <div>
-                <p className="text-purple-400 text-sm flex items-center"><IoMdWarning className="mr-1" /> TODAY'S INCIDENTS</p>
-                <p className="text-3xl font-bold text-white mt-2">{animatedStats.todayIncidents}</p>
-                <p className="text-xs text-purple-400 mt-2">+{stats.todayIncidents - stats.yesterdayIncidents} vs yesterday</p>
+                <p className="text-purple-400 text-sm flex items-center">
+                  <IoMdWarning className="mr-1" /> TODAY'S INCIDENTS
+                </p>
+                <p className="text-3xl font-bold text-white mt-2">
+                  {animatedStats.todayIncidents}
+                </p>
+                <p className="text-xs text-purple-400 mt-2">
+                  +{stats.todayIncidents - stats.yesterdayIncidents} vs yesterday
+                </p>
               </div>
               <div className="w-10 h-10 bg-gray-700 rounded-full flex items-center justify-center">
                 <IoMdWarning className="text-xl text-purple-400" />
@@ -531,7 +581,6 @@ const Dashboard = () => {
                 LIVE MAP
               </h2>
               <div className="flex space-x-2">
-                {/* ✅ New Center on Device button */}
                 <button
                   onClick={centerOnDevice}
                   className="px-3 py-1 rounded-lg text-sm bg-green-600 text-white hover:bg-green-700 transition"
@@ -542,8 +591,8 @@ const Dashboard = () => {
                 <button
                   onClick={() => setMapViewMode('interactive')}
                   className={`px-3 py-1 rounded-lg text-sm ${
-                    mapViewMode === 'interactive' 
-                      ? 'bg-blue-600 text-white' 
+                    mapViewMode === 'interactive'
+                      ? 'bg-blue-600 text-white'
                       : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
                   } transition`}
                 >
@@ -552,8 +601,8 @@ const Dashboard = () => {
                 <button
                   onClick={() => setMapViewMode('simple')}
                   className={`px-3 py-1 rounded-lg text-sm ${
-                    mapViewMode === 'simple' 
-                      ? 'bg-blue-600 text-white' 
+                    mapViewMode === 'simple'
+                      ? 'bg-blue-600 text-white'
                       : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
                   } transition`}
                 >
@@ -567,6 +616,7 @@ const Dashboard = () => {
                   vehicles={vehicles}
                   accidents={accidents}
                   center={mapCenter}
+                  selectedMarker={selectedMarker}
                   onMarkerClick={handleMarkerClick}
                   mapType={mapViewMode}
                 />
@@ -576,7 +626,8 @@ const Dashboard = () => {
                 </div>
               )}
             </div>
-            {/* Rich Marker Details Panel with fire stations and post-accident */}
+
+            {/* Rich Marker Details Panel */}
             {selectedMarker && (
               <div className="mt-3 p-3 bg-gray-700 border border-gray-600 rounded-lg">
                 <div className="flex justify-between items-start">
@@ -585,10 +636,10 @@ const Dashboard = () => {
                       {selectedMarker.type === 'vehicle' ? '🚗 Vehicle' : '🚨 Accident'} Details
                     </p>
                     <p className="text-sm text-gray-300 mt-1">
-                      Speed: {selectedMarker.speed_kmph} km/h | Tilt: {selectedMarker.tilt_degree}° | Fire: {selectedMarker.fire_detected ? 'Yes' : 'No'}
+                      Speed: {selectedMarker.speed_kmph} km/h | Tilt: {selectedMarker.tilt_degree}° | Fire:{' '}
+                      {selectedMarker.fire_detected ? 'Yes' : 'No'}
                     </p>
 
-                    {/* Post‑accident status (only for accident markers) */}
                     {selectedMarker.type === 'accident' && (
                       <>
                         <div className="mt-3 p-2 bg-red-900/50 border border-red-700 rounded-lg">
@@ -601,24 +652,43 @@ const Dashboard = () => {
                             <div className="mt-1 text-xs text-gray-300">
                               <div className="flex items-center space-x-2">
                                 <span className="text-gray-400">Human:</span>
-                                <span className={postAccidentLatest.human_presence ? 'text-green-400' : 'text-red-400'}>
+                                <span
+                                  className={
+                                    postAccidentLatest.human_presence
+                                      ? 'text-green-400'
+                                      : 'text-red-400'
+                                  }
+                                >
                                   {postAccidentLatest.human_presence ? '✅ Present' : '❌ Absent'}
                                 </span>
                               </div>
                               <div className="flex items-center space-x-2">
                                 <span className="text-gray-400">Breathing:</span>
-                                <span className={postAccidentLatest.breathing_detected ? 'text-green-400' : 'text-red-400'}>
+                                <span
+                                  className={
+                                    postAccidentLatest.breathing_detected
+                                      ? 'text-green-400'
+                                      : 'text-red-400'
+                                  }
+                                >
                                   {postAccidentLatest.breathing_detected ? '✅ Yes' : '❌ No'}
                                 </span>
                               </div>
                               <div className="flex items-center space-x-2">
                                 <span className="text-gray-400">Fire:</span>
-                                <span className={postAccidentLatest.fire_detected ? 'text-red-400' : 'text-green-400'}>
+                                <span
+                                  className={
+                                    postAccidentLatest.fire_detected
+                                      ? 'text-red-400'
+                                      : 'text-green-400'
+                                  }
+                                >
                                   {postAccidentLatest.fire_detected ? '🔥 Detected' : '✅ None'}
                                 </span>
                               </div>
                               <p className="text-gray-500 mt-1">
-                                Last update: {new Date(postAccidentLatest.timestamp).toLocaleTimeString()}
+                                Last update:{' '}
+                                {new Date(postAccidentLatest.timestamp).toLocaleTimeString()}
                               </p>
                             </div>
                           ) : (
@@ -626,7 +696,6 @@ const Dashboard = () => {
                           )}
                         </div>
 
-                        {/* 🔹 NEW: View Full Report Button */}
                         <button
                           onClick={() => navigate(`/accident/${selectedMarker.id}`)}
                           className="mt-3 w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold transition"
@@ -644,13 +713,31 @@ const Dashboard = () => {
                       <div className="mt-2 text-sm text-gray-300">
                         <p className="font-medium text-white">📍 {locationInfo.display_name}</p>
                         <div className="grid grid-cols-2 gap-2 mt-1 text-xs">
-                          {locationInfo.road && <div><span className="text-gray-400">Road:</span> {locationInfo.road}</div>}
-                          {locationInfo.city && <div><span className="text-gray-400">City:</span> {locationInfo.city}</div>}
-                          {locationInfo.suburb && <div><span className="text-gray-400">Suburb:</span> {locationInfo.suburb}</div>}
-                          {locationInfo.neighbourhood && <div><span className="text-gray-400">Neighbourhood:</span> {locationInfo.neighbourhood}</div>}
+                          {locationInfo.road && (
+                            <div>
+                              <span className="text-gray-400">Road:</span> {locationInfo.road}
+                            </div>
+                          )}
+                          {locationInfo.city && (
+                            <div>
+                              <span className="text-gray-400">City:</span> {locationInfo.city}
+                            </div>
+                          )}
+                          {locationInfo.suburb && (
+                            <div>
+                              <span className="text-gray-400">Suburb:</span> {locationInfo.suburb}
+                            </div>
+                          )}
+                          {locationInfo.neighbourhood && (
+                            <div>
+                              <span className="text-gray-400">Neighbourhood:</span>{' '}
+                              {locationInfo.neighbourhood}
+                            </div>
+                          )}
                         </div>
-                        {/* Nearby places */}
-                        {(nearbyPlaces.hospitals.length > 0 || nearbyPlaces.police.length > 0 || nearbyPlaces.fire.length > 0) && (
+                        {(nearbyPlaces.hospitals.length > 0 ||
+                          nearbyPlaces.police.length > 0 ||
+                          nearbyPlaces.fire.length > 0) && (
                           <div className="mt-2 pt-2 border-t border-gray-600">
                             <p className="text-xs font-semibold text-gray-300">Nearby:</p>
                             {nearbyPlaces.hospitals.length > 0 && (
@@ -658,7 +745,9 @@ const Dashboard = () => {
                                 <p className="text-xs text-red-400">🏥 Hospitals</p>
                                 <ul className="list-disc list-inside text-xs text-gray-400">
                                   {nearbyPlaces.hospitals.map((h, i) => (
-                                    <li key={i}>{h.name} ({(h.distance/1000).toFixed(1)} km)</li>
+                                    <li key={i}>
+                                      {h.name} ({(h.distance / 1000).toFixed(1)} km)
+                                    </li>
                                   ))}
                                 </ul>
                               </div>
@@ -668,7 +757,9 @@ const Dashboard = () => {
                                 <p className="text-xs text-blue-400">🚔 Police</p>
                                 <ul className="list-disc list-inside text-xs text-gray-400">
                                   {nearbyPlaces.police.map((p, i) => (
-                                    <li key={i}>{p.name} ({(p.distance/1000).toFixed(1)} km)</li>
+                                    <li key={i}>
+                                      {p.name} ({(p.distance / 1000).toFixed(1)} km)
+                                    </li>
                                   ))}
                                 </ul>
                               </div>
@@ -678,7 +769,9 @@ const Dashboard = () => {
                                 <p className="text-xs text-orange-400">🔥 Fire Stations</p>
                                 <ul className="list-disc list-inside text-xs text-gray-400">
                                   {nearbyPlaces.fire.map((f, i) => (
-                                    <li key={i}>{f.name} ({(f.distance/1000).toFixed(1)} km)</li>
+                                    <li key={i}>
+                                      {f.name} ({(f.distance / 1000).toFixed(1)} km)
+                                    </li>
                                   ))}
                                 </ul>
                               </div>
@@ -690,13 +783,22 @@ const Dashboard = () => {
                       <p className="text-xs text-gray-500 mt-1">No address info available</p>
                     )}
                   </div>
-                  <button onClick={() => setSelectedMarker(null)} className="text-gray-400 hover:text-gray-300">✕</button>
+                  <button
+                    onClick={() => setSelectedMarker(null)}
+                    className="text-gray-400 hover:text-gray-300"
+                  >
+                    ✕
+                  </button>
                 </div>
               </div>
             )}
+
             <div className="mt-2 text-xs text-gray-500 flex justify-between">
               <span>Last updated: {lastUpdated?.toLocaleTimeString() || 'N/A'}</span>
-              <button onClick={() => window.location.reload()} className="text-blue-400 hover:underline">
+              <button
+                onClick={() => window.location.reload()}
+                className="text-blue-400 hover:underline"
+              >
                 <MdRefresh className="inline mr-1" /> Refresh
               </button>
             </div>
@@ -712,17 +814,21 @@ const Dashboard = () => {
               {recentIncidents.length === 0 ? (
                 <p className="text-gray-500 text-sm">No recent incidents</p>
               ) : (
-                recentIncidents.map(incident => (
+                recentIncidents.map((incident) => (
                   <div
                     key={incident.id}
                     className="p-3 bg-gray-700 rounded-lg border border-gray-600 hover:shadow cursor-pointer transition"
                     onClick={() => {
-                      setMapCenter([incident.lat, incident.lng]);
+                      setMapCenter([incident.latitude, incident.longitude]);
                       setSelectedMarker({ ...incident, type: 'accident', id: incident.id });
                     }}
                   >
                     <div className="flex items-start space-x-3">
-                      <div className={`w-2 h-2 rounded-full mt-1.5 ${getSeverityColor(incident.severity)}`}></div>
+                      <div
+                        className={`w-2 h-2 rounded-full mt-1.5 ${getSeverityColor(
+                          incident.severity
+                        )}`}
+                      ></div>
                       <div className="flex-1">
                         <div className="flex justify-between">
                           <p className="font-semibold text-sm text-white">{incident.title}</p>
@@ -730,8 +836,12 @@ const Dashboard = () => {
                         </div>
                         <p className="text-xs text-gray-400 mt-1">{incident.details}</p>
                         <div className="flex items-center space-x-2 mt-2">
-                          {incident.units.includes('Ambulance') && <FaAmbulance className="text-red-400 text-xs" />}
-                          {incident.units.includes('Fire Truck') && <GiFireExtinguisher className="text-orange-400 text-xs" />}
+                          {incident.units.includes('Ambulance') && (
+                            <FaAmbulance className="text-red-400 text-xs" />
+                          )}
+                          {incident.units.includes('Fire Truck') && (
+                            <GiFireExtinguisher className="text-orange-400 text-xs" />
+                          )}
                           <span className="text-xs px-2 py-0.5 bg-blue-900 text-blue-300 rounded-full">
                             {incident.status}
                           </span>
@@ -763,32 +873,67 @@ const Dashboard = () => {
             <table className="min-w-full divide-y divide-gray-700">
               <thead className="bg-gray-900">
                 <tr>
-                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Blackbox ID</th>
-                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Location</th>
-                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Speed (km/h)</th>
-                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Accel (g)</th>
-                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Tilt (°)</th>
-                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Fire</th>
-                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Human</th>
-                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Timestamp</th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">
+                    Blackbox ID
+                  </th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">
+                    Location
+                  </th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">
+                    Speed (km/h)
+                  </th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">
+                    Accel (g)
+                  </th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">
+                    Tilt (°)
+                  </th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">
+                    Fire
+                  </th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">
+                    Human
+                  </th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">
+                    Timestamp
+                  </th>
                 </tr>
               </thead>
               <tbody className="bg-gray-800 divide-y divide-gray-700">
                 {vehicles.length === 0 ? (
                   <tr>
-                    <td colSpan="8" className="px-4 py-4 text-center text-gray-500">No vehicle data</td>
+                    <td colSpan="8" className="px-4 py-4 text-center text-gray-500">
+                      No vehicle data
+                    </td>
                   </tr>
                 ) : (
-                  vehicles.map(v => (
-                    <tr key={v.blackbox_id} className={`hover:bg-gray-700 ${v.fire_detected ? 'bg-red-900/30' : ''}`}>
-                      <td className="px-4 py-2 text-sm font-mono text-gray-300">{v.blackbox_id}</td>
-                      <td className="px-4 py-2 text-sm text-gray-300">{v.latitude.toFixed(4)}, {v.longitude.toFixed(4)}</td>
-                      <td className="px-4 py-2 text-sm text-gray-300">{v.speed_kmph.toFixed(1)}</td>
-                      <td className="px-4 py-2 text-sm text-gray-300">{v.acceleration_g.toFixed(2)}</td>
-                      <td className="px-4 py-2 text-sm text-gray-300">{v.tilt_degree.toFixed(1)}</td>
+                  vehicles.map((v) => (
+                    <tr
+                      key={v.blackbox_id}
+                      className={`hover:bg-gray-700 ${v.fire_detected ? 'bg-red-900/30' : ''}`}
+                    >
+                      <td className="px-4 py-2 text-sm font-mono text-gray-300">
+                        {v.blackbox_id}
+                      </td>
+                      <td className="px-4 py-2 text-sm text-gray-300">
+                        {v.latitude.toFixed(4)}, {v.longitude.toFixed(4)}
+                      </td>
+                      <td className="px-4 py-2 text-sm text-gray-300">
+                        {v.speed_kmph.toFixed(1)}
+                      </td>
+                      <td className="px-4 py-2 text-sm text-gray-300">
+                        {v.acceleration_g.toFixed(2)}
+                      </td>
+                      <td className="px-4 py-2 text-sm text-gray-300">
+                        {v.tilt_degree.toFixed(1)}
+                      </td>
                       <td className="px-4 py-2 text-sm">{v.fire_detected ? '🔥 Yes' : 'No'}</td>
-                      <td className="px-4 py-2 text-sm text-gray-300">{v.human_presence ? 'Yes' : 'No'}</td>
-                      <td className="px-4 py-2 text-sm text-gray-500">{new Date(v.timestamp).toLocaleTimeString()}</td>
+                      <td className="px-4 py-2 text-sm text-gray-300">
+                        {v.human_presence ? 'Yes' : 'No'}
+                      </td>
+                      <td className="px-4 py-2 text-sm text-gray-500">
+                        {new Date(v.timestamp).toLocaleTimeString()}
+                      </td>
                     </tr>
                   ))
                 )}
