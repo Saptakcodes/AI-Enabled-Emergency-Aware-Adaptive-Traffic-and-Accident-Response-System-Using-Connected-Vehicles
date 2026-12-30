@@ -8,20 +8,33 @@ from math import radians, sin, cos, sqrt, atan2
 
 router = APIRouter(prefix="/geocode", tags=["geocoding"])
 
-# ============= GOOGLE GEOCODING (Reverse Geocode) =============
-VITE_GOOGLE_MAPS_API_KEY = os.getenv("VITE_GOOGLE_MAPS_API_KEY")
+# ============= GEOAPIFY CONFIG =============
+GEOAPIFY_API_KEY = os.getenv("GEOAPIFY_API_KEY")
 
-# Simple cache for reverse geocode results (expires after 1 hour)
+# Cache reverse geocode results (1 hour TTL)
 _cache = {}
 _CACHE_TTL = timedelta(hours=1)
 
+
+def _haversine_m(lat1, lon1, lat2, lon2):
+    R = 6371000
+    dlat = radians(lat2 - lat1)
+    dlon = radians(lon2 - lon1)
+    a = sin(dlat / 2) ** 2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlon / 2) ** 2
+    c = 2 * atan2(sqrt(a), sqrt(1 - a))
+    return R * c
+
+
+# ============= REVERSE GEOCODE =============
 @router.get("/reverse")
 async def reverse_geocode(lat: float, lon: float) -> Dict[str, Any]:
     """
-    Get address details from coordinates using Google Geocoding API.
+    Reverse geocode using Geoapify.
+    Preserves the exact response shape expected by the frontend
+    and by dev_routes.py.
     """
-    if not VITE_GOOGLE_MAPS_API_KEY:
-        raise HTTPException(status_code=500, detail="Google API key not configured")
+    if not GEOAPIFY_API_KEY:
+        raise HTTPException(status_code=500, detail="Geoapify API key not configured")
 
     cache_key = f"{lat},{lon}"
     if cache_key in _cache:
@@ -29,167 +42,217 @@ async def reverse_geocode(lat: float, lon: float) -> Dict[str, Any]:
         if datetime.utcnow() - cached_time < _CACHE_TTL:
             return cached_result
 
-    url = "https://maps.googleapis.com/maps/api/geocode/json"
+    url = "https://api.geoapify.com/v1/geocode/reverse"
     params = {
-        "latlng": f"{lat},{lon}",
-        "key": VITE_GOOGLE_MAPS_API_KEY,
+        "lat": lat,
+        "lon": lon,
+        "limit": 1,
+        "format": "json",
+        "apiKey": GEOAPIFY_API_KEY,
+    }
+
+    default_empty = {
+        "display_name": "No address found",
+        "road": None,
+        "city": None,
+        "state": None,
+        "country": None,
+        "postcode": None,
+        "neighbourhood": None,
+        "suburb": None,
+        "latitude": lat,
+        "longitude": lon,
     }
 
     async with aiohttp.ClientSession() as session:
         try:
             async with session.get(url, params=params, timeout=10) as resp:
                 if resp.status != 200:
-                    raise HTTPException(status_code=resp.status, detail="Geocoding service error")
+                    text = await resp.text()
+                    print(f"Geoapify reverse geocode error {resp.status}: {text}")
+                    raise HTTPException(
+                        status_code=resp.status,
+                        detail="Geocoding service error",
+                    )
+
                 data = await resp.json()
-                
-                if data.get("status") == "ZERO_RESULTS":
-                    result = {
-                        "display_name": "No address found",
-                        "road": None,
-                        "city": None,
-                        "state": None,
-                        "country": None,
-                        "postcode": None,
-                        "neighbourhood": None,
-                        "suburb": None,
-                        "latitude": lat,
-                        "longitude": lon,
-                    }
-                    _cache[cache_key] = (result, datetime.utcnow())
-                    return result
+                features = data.get("features", [])
 
-                if data.get("status") != "OK":
-                    raise HTTPException(status_code=404, detail=f"Geocoding API error: {data.get('status')}")
+                if not features:
+                    _cache[cache_key] = (default_empty, datetime.utcnow())
+                    return default_empty
 
-                result = data.get("results", [])[0]
-                address = result.get("address_components", [])
-                
-                def get_component(types):
-                    for comp in address:
-                        if any(t in types for t in comp.get("types", [])):
-                            return comp.get("long_name")
-                    return None
+                props = features[0].get("properties", {})
+
+                display_name = (
+                    props.get("formatted")
+                    or props.get("address_line2")
+                    or ", ".join(
+                        filter(
+                            None,
+                            [
+                                props.get("housenumber"),
+                                props.get("street"),
+                                props.get("city") or props.get("county"),
+                                props.get("state"),
+                                props.get("postcode"),
+                                props.get("country"),
+                            ],
+                        )
+                    )
+                    or f"{lat}, {lon}"
+                )
 
                 formatted_result = {
-                    "display_name": result.get("formatted_address", ""),
-                    "road": get_component(["route"]),
-                    "city": get_component(["locality", "sublocality"]),
-                    "state": get_component(["administrative_area_level_1"]),
-                    "country": get_component(["country"]),
-                    "postcode": get_component(["postal_code"]),
-                    "neighbourhood": get_component(["neighborhood"]),
-                    "suburb": get_component(["sublocality"]),
-                    "latitude": result["geometry"]["location"]["lat"],
-                    "longitude": result["geometry"]["location"]["lng"],
+                    "display_name": display_name,
+                    "road": props.get("street"),
+                    "city": props.get("city") or props.get("county"),
+                    "state": props.get("state"),
+                    "country": props.get("country"),
+                    "postcode": props.get("postcode"),
+                    "neighbourhood": (
+                        props.get("suburb")
+                        or props.get("district")
+                        or props.get("neighbourhood")
+                    ),
+                    "suburb": props.get("suburb"),
+                    "latitude": props.get("lat", lat),
+                    "longitude": props.get("lon", lon),
                 }
+
                 _cache[cache_key] = (formatted_result, datetime.utcnow())
                 return formatted_result
 
+        except HTTPException:
+            raise
         except Exception as e:
-            print(f"Google Geocoding error: {e}")
+            print(f"Geoapify reverse geocode exception: {e}")
             return {
+                **default_empty,
                 "display_name": "Geocoding service unavailable",
-                "road": None,
-                "city": None,
-                "state": None,
-                "country": None,
-                "postcode": None,
-                "neighbourhood": None,
-                "suburb": None,
-                "latitude": lat,
-                "longitude": lon,
             }
 
-# ============= GOOGLE PLACES (Nearby Multi) with Radius Fallback =============
+
+# ============= NEARBY PLACES =============
+_CATEGORY_MAP = {
+    "hospital": "healthcare.hospital",
+    "police": "service.police",
+    "fire_station": "service.fire_station",
+    # allow direct Geoapify categories if passed
+    "healthcare.hospital": "healthcare.hospital",
+    "service.police": "service.police",
+    "service.fire_station": "service.fire_station",
+}
+
+
 @router.get("/nearby-multi")
-async def nearby_places_multi_google(
+async def nearby_places_multi_geoapify(
     lat: float,
     lon: float,
     types: str = "hospital,police,fire_station",
-    radius: int = 5000  # initial radius in meters
+    radius: int = 5000,
 ) -> Dict[str, List[Dict[str, Any]]]:
     """
-    Find nearby places using Google Places API.
-    For hospitals, filters only those with 'hospital' in types.
-    If no results, increases radius by 5 km up to 20 km.
+    Find nearby places using Geoapify Places API.
+    Preserves old response format: {type: [{name, lat, lon, distance, vicinity}]}
+    and the 5km-step radius fallback up to 20km.
     """
-    if not VITE_GOOGLE_MAPS_API_KEY:
-        raise HTTPException(status_code=500, detail="Google API key not configured")
+    if not GEOAPIFY_API_KEY:
+        raise HTTPException(status_code=500, detail="Geoapify API key not configured")
 
     type_list = [t.strip() for t in types.split(",")]
     results = {t: [] for t in type_list}
 
-    # Define max radius (20 km) and step (5 km)
     MAX_RADIUS = 20000  # 20 km
     STEP = 5000         # 5 km
 
+    url = "https://api.geoapify.com/v2/places"
+
     async with aiohttp.ClientSession() as session:
         for place_type in type_list:
+            category = _CATEGORY_MAP.get(place_type)
+            if not category:
+                print(f"Unsupported place type for Geoapify: {place_type}")
+                results[place_type] = []
+                continue
+
             current_radius = radius
             found = False
-            attempts = 0
 
             while not found and current_radius <= MAX_RADIUS:
-                attempts += 1
-                url = "https://maps.googleapis.com/maps/api/place/nearbysearch/json"
+                # Geoapify uses lon,lat order in circle/proximity
                 params = {
-                    "location": f"{lat},{lon}",
-                    "radius": current_radius,
-                    "type": place_type,
-                    "key": VITE_GOOGLE_MAPS_API_KEY,
+                    "categories": category,
+                    "filter": f"circle:{lon},{lat},{current_radius}",
+                    "bias": f"proximity:{lon},{lat}",
+                    "limit": 20,
+                    "apiKey": GEOAPIFY_API_KEY,
                 }
+
                 try:
                     async with session.get(url, params=params, timeout=10) as resp:
                         if resp.status != 200:
+                            text = await resp.text()
+                            print(
+                                f"Geoapify places error {resp.status} for {place_type}: {text}"
+                            )
                             break
+
                         data = await resp.json()
-                        if data.get("status") != "OK":
-                            # If no results, increase radius and try again
-                            if data.get("status") == "ZERO_RESULTS":
-                                current_radius += STEP
-                                continue
-                            else:
-                                # Other error (e.g., REQUEST_DENIED)
-                                break
+                        features = data.get("features", [])
 
-                        # Filter results based on place_type
+                        if not features:
+                            current_radius += STEP
+                            continue
+
                         filtered = []
-                        for p in data.get("results", []):
-                            # For hospitals, only include places that have "hospital" in their types
-                            if place_type == "hospital":
-                                p_types = p.get("types", [])
-                                if "hospital" not in p_types:
-                                    continue  # skip clinics, doctors, etc.
-                            # For police and fire_station, accept all (they are more specific)
-                            p_lat = p["geometry"]["location"]["lat"]
-                            p_lon = p["geometry"]["location"]["lng"]
-                            R = 6371000
-                            dlat = radians(p_lat - lat)
-                            dlon = radians(p_lon - lon)
-                            a = sin(dlat/2)**2 + cos(radians(lat)) * cos(radians(p_lat)) * sin(dlon/2)**2
-                            c = 2 * atan2(sqrt(a), sqrt(1-a))
-                            distance = R * c
+                        for feat in features:
+                            props = feat.get("properties", {})
+                            geom = feat.get("geometry", {})
+                            coords = geom.get("coordinates") or []
 
-                            filtered.append({
-                                "name": p.get("name", "Unnamed"),
-                                "lat": p_lat,
-                                "lon": p_lon,
-                                "distance": distance,
-                                "vicinity": p.get("vicinity", "")
-                            })
+                            if len(coords) >= 2:
+                                p_lon, p_lat = coords[0], coords[1]
+                            else:
+                                p_lat = props.get("lat")
+                                p_lon = props.get("lon")
+
+                            if p_lat is None or p_lon is None:
+                                continue
+
+                            distance = props.get("distance")
+                            if distance is None:
+                                distance = _haversine_m(lat, lon, p_lat, p_lon)
+
+                            vicinity = (
+                                props.get("address_line2")
+                                or props.get("formatted")
+                                or props.get("address_line1")
+                                or ""
+                            )
+
+                            filtered.append(
+                                {
+                                    "name": props.get("name") or "Unnamed",
+                                    "lat": p_lat,
+                                    "lon": p_lon,
+                                    "distance": distance,
+                                    "vicinity": vicinity,
+                                }
+                            )
 
                         if filtered:
-                            results[place_type] = sorted(filtered, key=lambda x: x["distance"])
+                            results[place_type] = sorted(
+                                filtered, key=lambda x: x["distance"]
+                            )
                             found = True
                         else:
-                            # No results after filtering, increase radius
                             current_radius += STEP
 
                 except Exception as e:
-                    print(f"Google Places request failed for {place_type}: {e}")
+                    print(f"Geoapify places request failed for {place_type}: {e}")
                     break
 
-            # If after all attempts still no results, leave empty list
             if not found:
                 results[place_type] = []
 
