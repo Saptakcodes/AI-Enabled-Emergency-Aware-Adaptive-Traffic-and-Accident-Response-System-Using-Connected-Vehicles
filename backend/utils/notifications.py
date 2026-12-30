@@ -3,7 +3,7 @@ import os
 from twilio.rest import Client
 
 def make_emergency_call(accident_data: dict):
-    """Initiate a voice call to the emergency contact."""
+    """Initiate a voice call to the emergency contact with dynamic accident coordinates."""
     account_sid = os.getenv("TWILIO_ACCOUNT_SID")
     auth_token = os.getenv("TWILIO_AUTH_TOKEN")
     twilio_number = os.getenv("TWILIO_PHONE_NUMBER")
@@ -14,16 +14,21 @@ def make_emergency_call(accident_data: dict):
         return
 
     client = Client(account_sid, auth_token)
-    location = f"{accident_data['latitude']}, {accident_data['longitude']}"
-    message = f"Emergency alert. An accident has been detected at coordinates {location}. Please respond immediately."
+    lat = accident_data.get("latitude")
+    lon = accident_data.get("longitude")
+    location = f"{lat}, {lon}"
+    message = (
+        f"Emergency alert. An accident has been detected at coordinates "
+        f"{location}. Please respond immediately."
+    )
 
-    twiml_bin_url = os.getenv("TWIML_BIN_URL")
+    twiml = f"<Response><Say voice='alice' language='en-IN'>{message}</Say></Response>"
 
     try:
         call = client.calls.create(
-            url=twiml_bin_url,
+            twiml=twiml,
             to=emergency_number,
-            from_=twilio_number
+            from_=twilio_number,
         )
         print(f"📞 Emergency call initiated: {call.sid}")
     except Exception as e:
