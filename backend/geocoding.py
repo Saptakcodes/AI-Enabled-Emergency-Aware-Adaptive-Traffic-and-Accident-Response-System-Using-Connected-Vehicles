@@ -29,7 +29,7 @@ def _haversine_m(lat1, lon1, lat2, lon2):
 @router.get("/reverse")
 async def reverse_geocode(lat: float, lon: float) -> Dict[str, Any]:
     """
-    Reverse geocode using Geoapify.
+    Reverse geocode using Geoapify (standard GeoJSON response).
     Preserves the exact response shape expected by the frontend
     and by dev_routes.py.
     """
@@ -47,8 +47,8 @@ async def reverse_geocode(lat: float, lon: float) -> Dict[str, Any]:
         "lat": lat,
         "lon": lon,
         "limit": 1,
-        "format": "json",
         "apiKey": GEOAPIFY_API_KEY,
+        # Note: do NOT pass format=json; default GeoJSON returns "features"
     }
 
     default_empty = {
@@ -76,13 +76,23 @@ async def reverse_geocode(lat: float, lon: float) -> Dict[str, Any]:
                     )
 
                 data = await resp.json()
-                features = data.get("features", [])
 
-                if not features:
-                    _cache[cache_key] = (default_empty, datetime.utcnow())
-                    return default_empty
-
-                props = features[0].get("properties", {})
+                # Support standard GeoJSON ("features") and fallback ("results")
+                features = data.get("features") or []
+                if features:
+                    item = features[0]
+                    props = item.get("properties", {}) or {}
+                    coords = (item.get("geometry") or {}).get("coordinates") or []
+                    res_lon = coords[0] if len(coords) >= 2 else props.get("lon", lon)
+                    res_lat = coords[1] if len(coords) >= 2 else props.get("lat", lat)
+                else:
+                    results = data.get("results") or []
+                    if not results:
+                        _cache[cache_key] = (default_empty, datetime.utcnow())
+                        return default_empty
+                    props = results[0] or {}
+                    res_lat = props.get("lat", lat)
+                    res_lon = props.get("lon", lon)
 
                 display_name = (
                     props.get("formatted")
@@ -116,8 +126,8 @@ async def reverse_geocode(lat: float, lon: float) -> Dict[str, Any]:
                         or props.get("neighbourhood")
                     ),
                     "suburb": props.get("suburb"),
-                    "latitude": props.get("lat", lat),
-                    "longitude": props.get("lon", lon),
+                    "latitude": res_lat,
+                    "longitude": res_lon,
                 }
 
                 _cache[cache_key] = (formatted_result, datetime.utcnow())
